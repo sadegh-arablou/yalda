@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>celebrate --yalda</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Vazirmatn:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d0309;--panel:#16060e;--line:#3a1522;--text:#f6dde0;--dim:#9a6672;--prompt:#ff4d6d;--ok:#8fe3a0;--gold:#e8b84a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);min-height:100%}
+body{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;display:flex;justify-content:center;padding:clamp(12px,4vw,48px)}
+.win{width:100%;max-width:920px;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden;align-self:flex-start}
+.bar{display:flex;justify-content:space-between;padding:8px 14px;border-bottom:1px solid var(--line);color:var(--dim);font-size:.8rem}
+#term{padding:clamp(14px,3vw,28px);font-size:clamp(.95rem,2.4vw,1.2rem);line-height:1.7;min-height:12rem}
+.ln{white-space:pre-wrap;min-height:1.7em}
+.dim{color:var(--dim)} .ps{color:var(--prompt);font-weight:700} .out{color:var(--text)} .hl{color:var(--ok)}
+.cur{display:inline-block;width:.6em;height:1.1em;background:var(--text);vertical-align:text-bottom;margin-left:2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+#stage{display:block;width:100%;aspect-ratio:2/1;image-rendering:pixelated;image-rendering:crisp-edges;opacity:0;transition:opacity 1.2s ease;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#stage.on{opacity:1}
+.fal{font-family:"Vazirmatn",Tahoma,sans-serif;direction:rtl;text-align:right;line-height:2}
+.fal.title{color:var(--dim);font-size:.9em;margin-top:.6em}
+.beyt{margin-bottom:.5em}
+.beyt .m1{color:var(--gold)}
+.beyt .m2{color:var(--gold);padding-inline-end:2.5em}
+button{font:inherit;background:none;border:0;color:var(--dim);cursor:pointer;padding:0}
+button:hover,button:focus-visible{color:var(--prompt);outline:1px dashed var(--prompt);outline-offset:3px}
+</style>
+</head>
+<body>
+<main class="win">
+  <div class="bar"><span>yalda@longest-night: ~</span><button id="mute" hidden aria-label="Toggle music">music: on</button></div>
+  <div id="term" aria-live="polite"></div>
+  <canvas id="stage" width="256" height="128" role="img" aria-label="Pixel art Yalda table: a spinning pomegranate with fireworks, watermelon, nuts, candles, tea and a book of Hafez"></canvas>
+  <div id="fal" style="padding:clamp(14px,3vw,28px);font-size:clamp(.95rem,2.4vw,1.2rem)"></div>
+</main>
+<script src="hafez.js"></script>
+<script>
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep = ms => RM ? Promise.resolve() : new Promise(r => setTimeout(r, ms));
+const term = document.getElementById('term'), stage = document.getElementById('stage'), falBox = document.getElementById('fal');
+function line(cls, box){const d=document.createElement('div');d.className='ln '+(cls||'');(box||term).appendChild(d);return d}
+async function type(el,text,d){for(const ch of text){el.textContent+=ch;await sleep(d+Math.random()*d)}}
+function waitGesture(){return new Promise(res=>{const ev=['keydown','pointerdown'];const f=e=>{if(e.type==='keydown'&&e.key!=='Enter'&&e.key!==' ')return;ev.forEach(t=>removeEventListener(t,f));res()};ev.forEach(t=>addEventListener(t,f))})}
+
+/* ---------- music: optional yalda.mp3, otherwise a synthesized Persian-scale loop ---------- */
+let AC, master, bgm, synthOn=false, muted=false;
+const hz = m => 440*Math.pow(2,(m-69)/12);
+function pluck(t,m,v,d){
+  const o=AC.createOscillator(),f=AC.createBiquadFilter(),g=AC.createGain();
+  o.type='triangle';o.frequency.value=hz(m);
+  f.type='lowpass';f.frequency.setValueAtTime(2800,t);f.frequency.exponentialRampToValueAtTime(500,t+d);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.01);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(f);f.connect(g);g.connect(master);o.start(t);o.stop(t+d+.05);
+}
+function dom(t){
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(65,t+.16);
+  g.gain.setValueAtTime(.7,t);g.gain.exponentialRampToValueAtTime(.001,t+.25);
+  o.connect(g);g.connect(master);o.start(t);o.stop(t+.3);
+}
+function tak(t,v){
+  const n=AC.createBufferSource(),b=AC.createBuffer(1,AC.sampleRate*.1,AC.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  n.buffer=b;const f=AC.createBiquadFilter(),g=AC.createGain();
+  f.type='highpass';f.frequency.value=2600;
+  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.07);
+  n.connect(f);f.connect(g);g.connect(master);n.start(t);
+}
+function startSynth(){
+  if(synthOn||!AC)return;synthOn=true;
+  const SC=[0,2,3,5,7,8,10,12,14,15,17], rhy=['D','','t','D','','T'];
+  let idx=4,step=0,next=AC.currentTime+.15;
+  const sched=(s,t)=>{
+    const r=rhy[s%6];
+    if(r==='D')dom(t); if(r==='t')tak(t,.12); if(r==='T')tak(t,.25);
+    if(s%12===0){pluck(t,50,.2,3);pluck(t,57,.1,3)}
+    if(s%2===0&&Math.random()>.12){
+      idx=Math.max(0,Math.min(SC.length-1,idx+[-2,-1,-1,0,1,1,2][Math.random()*7|0]));
+      if(Math.random()<.25)pluck(t-.07,62+SC[Math.max(0,idx-1)],.1,.4);
+      pluck(t,62+SC[idx],.24,1.1);
+    }
+  };
+  setInterval(()=>{while(next<AC.currentTime+.4){sched(step++,next);next+=.19}},100);
+}
+function initAudio(){
+  try{
+    AC=new (window.AudioContext||window.webkitAudioContext)();
+    master=AC.createGain();master.gain.value=0;master.connect(AC.destination);
+    master.gain.linearRampToValueAtTime(.55,AC.currentTime+3);
+    bgm=new Audio('yalda.mp3');bgm.loop=true;bgm.volume=.7;
+    bgm.addEventListener('error',startSynth);
+    bgm.play().catch(startSynth);
+    const m=document.getElementById('mute');m.hidden=false;
+    m.onclick=()=>{muted=!muted;master.gain.value=muted?0:.55;bgm.muted=muted;m.textContent='music: '+(muted?'off':'on')};
+  }catch(e){}
+}
+
+/* ---------- Hafez fal ---------- */
+const clean = t => t.replace(/ (ها|های)(?= |$)/g,'\u200c$1');
+async function showFal(first){
+  if(first){
+    const h=line(); h.innerHTML='<span class="ps">$</span> <span class="cmd"></span>';
+    await type(h.querySelector('.cmd'),'fal --hafez',70);await sleep(500);
+  }
+  if(!window.HAFEZ){line('dim',falBox).textContent='hafez.js not found';return}
+  const i=Math.random()*HAFEZ.length|0, g=HAFEZ[i];
+  const box=document.createElement('div');falBox.appendChild(box);
+  const t=line('fal title',box);t.textContent='غزل '+(i+1).toLocaleString('fa-IR')+' از '+HAFEZ.length.toLocaleString('fa-IR');
+  for(let k=0;k<g.length;k+=2){
+    const b=document.createElement('div');b.className='beyt fal';box.appendChild(b);
+    const a=document.createElement('div');a.className='m1';b.appendChild(a);
+    const c=document.createElement('div');c.className='m2';b.appendChild(c);
+    await type(a,clean(g[k]),16);await type(c,clean(g[k+1]||''),16);
+  }
+  const r=line('',box);
+  r.innerHTML='<span class="ps">$</span> <button data-a="again">fal --again</button>  <button data-a="replay">!! # replay</button>';
+  r.addEventListener('click',e=>{const a=e.target.dataset.a;if(a==='replay')location.reload();if(a==='again'){r.remove();showFal(false)}});
+  r.scrollIntoView({block:'nearest',behavior:RM?'auto':'smooth'});
+}
+
+async function run(){
+  const q=line('dim');await type(q,'what are your commands?',38);await sleep(400);
+  const gt=line('dim');gt.innerHTML='press Enter or tap to start (with music) <span class="cur"></span>';
+  await waitGesture();gt.remove();initAudio();
+
+  const c=line();
+  c.innerHTML='<span class="ps">$</span> <span class="cmd"></span><span class="cur"></span>';
+  await type(c.querySelector('.cmd'),'celebrate --yalda',85);await sleep(450);
+  c.querySelector('.cur').remove();line();
+  const msgs=['Longest night detected...','Starting Yalda mode...','All systems: HAPPY 🍉'];
+  for(let i=0;i<msgs.length;i++){const l=line(i===2?'out hl':'out');await type(l,msgs[i],22);await sleep(520)}
+  line();
+  stage.classList.add('on');startScene();
+  await sleep(7000);
+  await showFal(true);
+}
+
+/* ---------- pixel scene ---------- */
+const ctx=stage.getContext('2d');ctx.imageSmoothingEnabled=false;
+const W=256,H=128,TY=104,B=107;
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+const R=(x,c,a,b,w,h)=>{x.fillStyle=c;x.fillRect(a,b,w,h)};
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+
+// pomegranate: smooth lit sphere, mottled skin, spiky calyx crown
+const PW=56,PH=64,pc=mk(PW,PH),pctx=pc.getContext('2d');
+const ramp=['#3d0612','#6e0d24','#a3112f','#c9203c','#e03a45','#f06a5a','#ffb09a'].map(h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)));
+const bay=[0,2,3,1];
+function drawPom(a){
+  const img=pctx.createImageData(PW,PH),d=img.data,ca=Math.cos(a),sa=Math.sin(a);
+  for(let y=0;y<PH;y++)for(let x=0;x<PW;x++){
+    const nx=(x-28+.5)/25,ny=(y-40+.5)/22,q=nx*nx+ny*ny;
+    if(q>1)continue;
+    const nz=Math.sqrt(1-q),px=nx*ca+nz*sa,pz=-nx*sa+nz*ca;
+    const m=(Math.sin(px*7+ny*3)+Math.sin(pz*6-ny*5)+Math.sin((px+pz)*9+ny*2))/3;
+    const L=Math.max(0,-.45*nx-.55*ny+.7*nz);
+    let k=Math.floor((.12+.88*L+m*.1+bay[(y&1)*2+(x&1)]/4-.375)*6.2);
+    if(m>.4&&k>1&&k<5)k++;
+    if(L>.94)k=6;if(q>.86)k=0;
+    k=Math.max(0,Math.min(6,k));
+    const i=(y*PW+x)*4,c=ramp[k];d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];d[i+3]=255;
+  }
+  pctx.putImageData(img,0,0);
+  const sp=[];for(let k=0;k<5;k++){const g=a+k*1.2566;sp.push({s:Math.sin(g),d:Math.cos(g)})}
+  sp.sort((u,v)=>u.d-v.d);
+  const sepal=o=>{for(let i=0;i<6;i++){const x=28+Math.round(o.s*4.5)+Math.round(o.s*i*.55),y=17-i;
+    if(o.d>0){R(pctx,i<3?'#a3112f':'#7a1224',x,y,2,1)}else{R(pctx,'#4d0b18',x,y,1,1)}}};
+  sp.filter(o=>o.d<=0).forEach(sepal);
+  R(pctx,'#5a0e1c',24,17,8,3);R(pctx,'#7a1626',25,16,6,1);R(pctx,'#3d0612',26,15,4,1);
+  sp.filter(o=>o.d>0).forEach(sepal);
+}
+
+const wm=mk(34,18),wx=wm.getContext('2d');
+for(let y=0;y<18;y++)for(let x=0;x<34;x++){
+  const dx=x-16.5,dy=y+.5,r=Math.hypot(dx,dy);if(r>16.5)continue;
+  R(wx,r>14.5?(Math.sin(Math.atan2(dy,dx)*9)>0?'#1f7a3b':'#2fa352'):r>12.5?'#dff3c8':r<6?'#ff6a7d':'#f0364f',x,y,1,1);
+}
+[[10,6],[17,8],[24,6],[13,11],[21,11]].forEach(p=>R(wx,'#1a0a10',p[0],p[1],1,2));
+
+const bk=mk(22,26),bx=bk.getContext('2d');
+R(bx,'#0f3b36',0,0,20,26);R(bx,'#0a2a26',0,0,2,26);R(bx,'#f1e6c8',20,1,2,24);R(bx,'#c9b88c',21,1,1,24);
+['4,2,14,1','4,23,14,1','4,2,1,22','17,2,1,22','7,6,8,2'].forEach(s=>{const p=s.split(',').map(Number);R(bx,'#e8b84a',p[0],p[1],p[2],p[3])});
+for(let y=-5;y<=5;y++)for(let x=-5;x<=5;x++){const a=Math.abs(x)+Math.abs(y);if(a<=5)R(bx,a<=3?'#0f3b36':'#e8b84a',11+x,15+y,1,1)}
+R(bx,'#d9304f',10,14,2,2);
+
+const cut=mk(24,24),cu=cut.getContext('2d');
+for(let y=0;y<24;y++)for(let x=0;x<24;x++){
+  const r=Math.hypot(x-11.5,y-13.5);if(r>10)continue;
+  R(cu,r>8.5?'#b3153a':r>7.3?'#f3d9b8':'#e9cfa6',x,y,1,1);
+}
+for(let gy=-2;gy<=2;gy++)for(let gx=-2;gx<=2;gx++){
+  const x=12+gx*3+(gy&1?1:0)-1,y=14+gy*3-1;
+  if(Math.hypot(x-11,y-13)<6.2){R(cu,'#d11a3f',x,y,2,2);R(cu,'#ff7a93',x,y,1,1)}
+}
+[[9,1],[11,0],[13,1]].forEach(p=>R(cu,'#6a1a22',p[0],p[1],1,3));
+
+const bowl=mk(26,16),bw=bowl.getContext('2d');
+for(let y=9;y<16;y++){const w=26-(y-9)*3;R(bw,y===9?'#e8f3fa':y===11?'#f1e6c8':'#2a6f97',(26-w)/2,y,w,1)}
+const nuts=[];for(let i=0;i<26;i++){const x=3+rnd()*19,h=7*Math.pow(Math.sin(x/26*Math.PI),.8);nuts.push([x|0,9-2-(rnd()*h|0),['#8fbf5a','#c89a5e','#8a5a2b','#d9b27a'][rnd()*4|0]])}
+nuts.sort((p,q)=>p[1]-q[1]).forEach(n=>{R(bw,n[2],n[0],n[1],2,2);R(bw,'rgba(255,255,255,.25)',n[0],n[1],1,1)});
+
+const tea=mk(12,14),te=tea.getContext('2d');
+R(te,'#f1e6c8',0,12,12,2);R(te,'#e8b84a',0,12,12,1);
+for(let y=1;y<12;y++){const wd=(y>=5&&y<=7)?6:8,x0=(12-wd)/2;R(te,'rgba(220,235,245,.5)',x0,y,wd,1);if(y>=3)R(te,y===3?'#e08a4a':'#c4622d',x0+1,y,wd-2,1)}
+R(te,'#e8f3fa',2,0,8,1);
+
+const candle=mk(8,26),cd=candle.getContext('2d');
+R(cd,'#e8b84a',0,23,8,3);R(cd,'#f6d77a',0,23,8,1);R(cd,'#f6e7c8',1,6,6,17);R(cd,'#d9c49a',5,6,2,17);R(cd,'#2a1a14',3,4,1,2);
+
+const cloth=mk(256,24),cl=cloth.getContext('2d');
+R(cl,'#4a0816',0,0,256,24);R(cl,'#e8b84a',0,0,256,2);R(cl,'#e8b84a',0,8,256,1);R(cl,'#e8b84a',0,22,256,2);
+for(let x=0;x<256;x+=8)for(let dy=-3;dy<=3;dy++){const hw=3-Math.abs(dy);R(cl,(x/8)%2?'#1f7a8c':'#d9304f',x+4-hw,15+dy,hw*2+1,1);if(!dy)R(cl,'#e8b84a',x+4,15,1,1)}
+
+const moon=mk(14,14),mo=moon.getContext('2d');
+for(let y=0;y<14;y++)for(let x=0;x<14;x++)if(Math.hypot(x-6.5,y-6.5)<6.5&&Math.hypot(x-9.5,y-4.5)>5.2)R(mo,'#f4e3a1',x,y,1,1);
+
+// fireworks
+const cols=['#ff4d6d','#ffb347','#ffe066','#ff8fa3','#f9f1e6','#c77dff'];
+let rockets=[],sparks=[],nextRocket=0;
+const launch=()=>rockets.push({x:15+Math.random()*226,y:H,vx:(Math.random()-.5)*8,vy:-(70+Math.random()*16),top:10+Math.random()*40,c:cols[Math.random()*cols.length|0]});
+function boom(r){for(let i=0;i<36;i++){const a=i/36*Math.PI*2+Math.random()*.2,s=14+Math.random()*22;sparks.push({x:r.x,y:r.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1.1+Math.random()*.7,age:0,c:r.c})}}
+const stars=Array.from({length:50},()=>({x:Math.random()*W|0,y:Math.random()*H*.75|0,p:Math.random()*6}));
+
+// layout: [sprite, x, y, w, h, appearAt]
+const items=[
+  [candle,8,B-26,8,26,1.2],[candle,92,B-26,8,26,1.4],[candle,240,B-26,8,26,1.6],
+  [wm,20,B-18,34,18,2.0],[bowl,60,B-16,26,16,2.6],[cut,160,B-24,24,24,3.2],[bk,190,B-26,22,26,3.8],[tea,218,B-14,12,14,4.4]
+];
+const flame=(t,cx,k)=>{
+  const f=Math.sin(t*9+k*2)>0?1:0,fy=B-26+4;
+  ctx.globalAlpha=.07;ctx.fillStyle='#ffb347';
+  [20,13,8].forEach(r=>{ctx.beginPath();ctx.arc(cx+3.5,fy-3,r,0,7);ctx.fill()});
+  ctx.globalAlpha=1;
+  R(ctx,'#ff9a2e',cx+3,fy-5,2,5);R(ctx,'#ff9a2e',cx+3+f,fy-6,1,1);R(ctx,'#fff2a8',cx+3,fy-3,1,3);
+};
+
+function frame(t,dt){
+  R(ctx,'#0d0309',0,0,W,H);
+  stars.forEach(s=>{ctx.globalAlpha=.25+.25*Math.sin(t*2+s.p);R(ctx,'#f6dde0',s.x,s.y,1,1)});
+  ctx.globalAlpha=1;ctx.drawImage(moon,14,10);
+  if(!RM){
+    if(t>nextRocket){launch();nextRocket=t+.7+Math.random()*.9}
+    rockets=rockets.filter(r=>{r.x+=r.vx*dt;r.y+=r.vy*dt;r.vy+=30*dt;R(ctx,r.c,r.x|0,r.y|0,1,2);if(r.y<r.top||r.vy>-6){boom(r);return false}return true});
+    sparks=sparks.filter(p=>{p.age+=dt;if(p.age>p.life)return false;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=22*dt;p.vx*=.992;ctx.globalAlpha=1-p.age/p.life;R(ctx,p.c,p.x|0,p.y|0,1,1);return true});
+    ctx.globalAlpha=1;
+  }
+  ctx.drawImage(cloth,0,TY);
+  const pop=t0=>RM?1:Math.max(0,Math.min(1,(t-t0)/.5));
+  items.forEach(it=>{const s=pop(it[5]);if(s>0){const w=it[3]*s,h=it[4]*s;ctx.drawImage(it[0],0,0,it[3],it[4],it[1]+(it[3]-w)/2,it[2]+it[4]-h,w,h)}});
+  drawPom(RM?.6:t*1.5);
+  ctx.drawImage(pc,100,B+1-62+(RM?0:Math.round(Math.sin(t*2))));
+  [8,92,240].forEach((x,k)=>{if(pop(1.2+k*.2)>=1)flame(t,x,k)});
+  if(pop(4.4)>=1)for(let k=0;k<2;k++){
+    const u=(t*6+k*5)%10;ctx.globalAlpha=1-u/10;
+    R(ctx,'#f6dde0',Math.round(223+Math.sin(t*2+k)*1.5)+k*2,B-17-(u|0),1,1);
+  }
+  ctx.globalAlpha=1;
+}
+let started=false;
+function startScene(){
+  if(started)return;started=true;
+  if(RM){frame(10,0);return}
+  const t0=performance.now();let last=t0;
+  (function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;frame((now-t0)/1000,dt);requestAnimationFrame(loop)})(t0);
+}
+run();
+</script>
+</body>
+</html>
