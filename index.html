@@ -4,14 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>celebrate --yalda</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Vazirmatn:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0d0309;--panel:#16060e;--line:#3a1522;--text:#f6dde0;--dim:#9a6672;--prompt:#ff4d6d;--ok:#8fe3a0;--gold:#e8b84a}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);min-height:100%}
-body{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;display:flex;justify-content:center;padding:clamp(12px,4vw,48px)}
+body{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;display:flex;justify-content:center;padding:clamp(12px,4vw,48px)}
 .win{width:100%;max-width:920px;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden;align-self:flex-start}
 .bar{display:flex;justify-content:space-between;padding:8px 14px;border-bottom:1px solid var(--line);color:var(--dim);font-size:.8rem}
 #term{padding:clamp(14px,3vw,28px);font-size:clamp(.95rem,2.4vw,1.2rem);line-height:1.7;min-height:12rem}
@@ -21,9 +18,10 @@ body{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,mon
 @keyframes blink{50%{opacity:0}}
 #stage{display:block;width:100%;aspect-ratio:2/1;image-rendering:pixelated;image-rendering:crisp-edges;opacity:0;transition:opacity 1.2s ease;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 #stage.on{opacity:1}
-.fal{font-family:"Vazirmatn",Tahoma,sans-serif;direction:rtl;text-align:right;line-height:2}
+.fal{font-family:Tahoma,"Segoe UI",system-ui,sans-serif;direction:rtl;text-align:right;line-height:2}
 .fal.title{color:var(--dim);font-size:.9em;margin-top:.6em}
 .beyt{margin-bottom:.5em}
+.fal.tafsir{color:var(--text);font-size:.95em;margin-bottom:.8em}
 .beyt .m1{color:var(--gold)}
 .beyt .m2{color:var(--gold);padding-inline-end:2.5em}
 button{font:inherit;background:none;border:0;color:var(--dim);cursor:pointer;padding:0}
@@ -37,7 +35,6 @@ button:hover,button:focus-visible{color:var(--prompt);outline:1px dashed var(--p
   <canvas id="stage" width="256" height="128" role="img" aria-label="Pixel art Yalda table: a spinning pomegranate with fireworks, watermelon, nuts, candles, tea and a book of Hafez"></canvas>
   <div id="fal" style="padding:clamp(14px,3vw,28px);font-size:clamp(.95rem,2.4vw,1.2rem)"></div>
 </main>
-<script src="hafez.js"></script>
 <script>
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sleep = ms => RM ? Promise.resolve() : new Promise(r => setTimeout(r, ms));
@@ -101,20 +98,44 @@ function initAudio(){
 
 /* ---------- Hafez fal ---------- */
 const clean = t => t.replace(/ (ها|های)(?= |$)/g,'\u200c$1');
+const TOTAL=495,PER=20,cache={};
+window.FAL=(c,d)=>{cache[c]=d};
+function loadChunk(c){return new Promise((res,rej)=>{
+  if(cache[c])return res(cache[c]);
+  let tries=0;
+  const go=()=>{const el=document.createElement('script');el.src='fal/'+c+'.js';
+    el.onload=()=>cache[c]?res(cache[c]):rej();
+    el.onerror=()=>{el.remove();++tries<3?setTimeout(go,800*tries):rej()};
+    document.head.appendChild(el)};
+  go();
+})}
+let pick=Math.random()*TOTAL|0;
 async function showFal(first){
   if(first){
     const h=line(); h.innerHTML='<span class="ps">$</span> <span class="cmd"></span>';
     await type(h.querySelector('.cmd'),'fal --hafez',70);await sleep(500);
   }
-  if(!window.HAFEZ){line('dim',falBox).textContent='hafez.js not found';return}
-  const i=Math.random()*HAFEZ.length|0, g=HAFEZ[i];
+  const i=pick, w=line('dim',falBox); w.textContent='...';
+  let g;
+  try{g=(await loadChunk(i/PER|0))[i%PER]}catch(e){
+    w.innerHTML='error: could not load fal <span class="ps">$</span> <button>fal --again</button>';
+    w.querySelector('button').onclick=()=>{w.remove();showFal(false)};return;
+  }
+  w.remove();
+  pick=Math.random()*TOTAL|0;loadChunk(pick/PER|0).catch(()=>{});
   const box=document.createElement('div');falBox.appendChild(box);
-  const t=line('fal title',box);t.textContent='غزل '+(i+1).toLocaleString('fa-IR')+' از '+HAFEZ.length.toLocaleString('fa-IR');
-  for(let k=0;k<g.length;k+=2){
+  const t=line('fal title',box);t.textContent='غزل '+(i+1).toLocaleString('fa-IR')+' از '+TOTAL.toLocaleString('fa-IR');
+  const p=g[0];
+  for(let k=0;k<p.length;k+=2){
     const b=document.createElement('div');b.className='beyt fal';box.appendChild(b);
     const a=document.createElement('div');a.className='m1';b.appendChild(a);
     const c=document.createElement('div');c.className='m2';b.appendChild(c);
-    await type(a,clean(g[k]),16);await type(c,clean(g[k+1]||''),16);
+    await type(a,clean(p[k]),16);await type(c,clean(p[k+1]||''),16);
+  }
+  if(g[1]){
+    await sleep(500);
+    line('fal title',box).textContent='تعبیر';
+    await type(line('fal tafsir',box),g[1],14);
   }
   const r=line('',box);
   r.innerHTML='<span class="ps">$</span> <button data-a="again">fal --again</button>  <button data-a="replay">!! # replay</button>';
@@ -125,7 +146,7 @@ async function showFal(first){
 async function run(){
   const q=line('dim');await type(q,'what are your commands?',38);await sleep(400);
   const gt=line('dim');gt.innerHTML='press Enter or tap to start (with music) <span class="cur"></span>';
-  await waitGesture();gt.remove();initAudio();
+  await waitGesture();gt.remove();initAudio();loadChunk(pick/PER|0).catch(()=>{});
 
   const c=line();
   c.innerHTML='<span class="ps">$</span> <span class="cmd"></span><span class="cur"></span>';
@@ -265,9 +286,9 @@ function startScene(){
   if(started)return;started=true;
   if(RM){frame(10,0);return}
   const t0=performance.now();let last=t0;
-  (function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;frame((now-t0)/1000,dt);requestAnimationFrame(loop)})(t0);
+  (function loop(now){if(now-last<30){requestAnimationFrame(loop);return}const dt=Math.min(.05,(now-last)/1000);last=now;frame((now-t0)/1000,dt);requestAnimationFrame(loop)})(t0);
 }
-run();
+run().catch(e=>{console.error(e)});
 </script>
 </body>
 </html>
